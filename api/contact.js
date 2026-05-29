@@ -1,83 +1,54 @@
-import express from 'express';
-import cors from 'cors';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
-import dotenv from 'dotenv';
 
-dotenv.config();
+export default async function handler(req, res) {
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-const app = express();
-const PORT = process.env.PORT || 3000;
-
-// Configure Nodemailer with Gmail
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.GMAIL_USER,
-    pass: process.env.GMAIL_APP_PASSWORD
+  // Only allow POST
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
   }
-});
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+  const { name, email, subject, message } = req.body;
 
-// Serve static files
-app.use(express.static(__dirname));
+  // Validate
+  if (!name || !email || !message) {
+    return res.status(400).json({ error: 'Name, email, and message are required.' });
+  }
 
-// Contact form endpoint
-app.post('/api/contact', async (req, res) => {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return res.status(400).json({ error: 'Invalid email address.' });
+  }
+
   try {
-    const { name, email, message } = req.body;
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_APP_PASSWORD
+      }
+    });
 
-    // Validate input
-    if (!name || !email || !message) {
-      return res.status(400).json({ 
-        error: 'All fields are required' 
-      });
-    }
-
-    // Send email to your inbox
-    const mailOptions = {
+    await transporter.sendMail({
       from: process.env.GMAIL_USER,
       to: process.env.GMAIL_USER,
-      subject: `New Portfolio Message from ${name}`,
+      replyTo: email,
+      subject: subject
+        ? `[Portfolio] ${subject} — from ${name}`
+        : `[Portfolio] New message from ${name}`,
       html: `
         <h2>New Contact Form Submission</h2>
         <p><strong>Name:</strong> ${name}</p>
         <p><strong>Email:</strong> ${email}</p>
+        ${subject ? `<p><strong>Subject:</strong> ${subject}</p>` : ''}
         <p><strong>Message:</strong></p>
         <p>${message.replace(/\n/g, '<br>')}</p>
       `
-    };
-
-    await transporter.sendMail(mailOptions);
-
-    console.log('Email sent successfully from:', email);
-
-    res.json({ 
-      success: true,
-      message: 'Message received successfully' 
     });
+
+    return res.status(200).json({ success: true, message: 'Message sent successfully!' });
 
   } catch (error) {
-    console.error('Form submission error:', error);
-    res.status(500).json({ 
-      error: 'Server error processing your message' 
-    });
+    console.error('Mail error:', error.message);
+    return res.status(500).json({ error: 'Failed to send message. Please try again later.' });
   }
-});
-
-// Serve index.html for root path
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
-});
-
-app.listen(PORT, () => {
-  console.log(`Portfolio server running at http://localhost:${PORT}`);
-  console.log('Press Ctrl+C to stop');
-});
+}
